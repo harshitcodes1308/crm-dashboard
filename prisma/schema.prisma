@@ -1,0 +1,124 @@
+// Prisma schema for CRM Dashboard
+// Includes User authentication, Company, and all CRM entities
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// AUTHENTICATION & ORGANIZATION
+// ============================================
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?  @map("password_hash") // Null for OAuth users
+  googleId     String?  @unique @map("google_id") // For Google OAuth
+  name         String
+  role         String   // FOUNDER, SALES_MANAGER, SALES_REP
+  companyId    String   @map("company_id")
+  company      Company  @relation(fields: [companyId], references: [id])
+  createdAt    DateTime @default(now()) @map("created_at")
+  
+  sessions     Session[]
+  eventLogs    EventLog[]
+
+  @@map("users")
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  
+  users     User[]
+  contacts  Contact[]
+  deals     Deal[]
+
+  @@map("companies")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token     String   @unique
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("sessions")
+}
+
+// ============================================
+// CRM ENTITIES
+// ============================================
+
+model Contact {
+  id             String   @id @default(cuid())
+  companyId      String   @map("company_id")
+  company        Company  @relation(fields: [companyId], references: [id])
+  companyName    String   @map("contact_company_name") // The contact's company name
+  contactName    String   @map("contact_name")
+  email          String
+  phone          String?
+  lifecycleStage String   @map("lifecycle_stage") // Lead, Prospect, Customer, Churned
+  ownerId        String   @map("owner_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  
+  deals          Deal[]
+
+  @@map("contacts")
+}
+
+model Deal {
+  id                String   @id @default(cuid())
+  companyId         String   @map("company_id")
+  company           Company  @relation(fields: [companyId], references: [id])
+  contactId         String   @map("contact_id")
+  contact           Contact  @relation(fields: [contactId], references: [id])
+  name              String   @map("deal_name")
+  value             Float    @map("deal_value")
+  stage             String   // Discovery, Proposal, Negotiation, Closing, Closed Won, Closed Lost
+  createdAt         DateTime @default(now()) @map("created_at")
+  expectedCloseDate DateTime @map("expected_close_date")
+
+  // AI Derived Data
+  aiConfidence      Float?   @map("ai_confidence") // 0.0 to 1.0
+  aiReasoning       String?  @map("ai_reasoning")
+  
+  activities        Activity[]
+  eventLogs         EventLog[]
+
+  @@map("deals")
+}
+
+model Activity {
+  id       String   @id @default(cuid())
+  dealId   String   @map("deal_id")
+  deal     Deal     @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  type     String   @map("activity_type") // Call, Email, Meeting, Note
+  date     DateTime @map("activity_date")
+  status   String   // Completed, Scheduled, Missed
+  notes    String?
+
+  @@map("activities")
+}
+
+model EventLog {
+  id        String   @id @default(cuid())
+  type      String   @map("event_type") // StageChange, OwnerChange, ValueUpdate, DealCreated
+  dealId    String?  @map("deal_id")
+  deal      Deal?    @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  oldValue  String?  @map("old_value")
+  newValue  String?  @map("new_value")
+  timestamp DateTime @default(now())
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@map("event_logs")
+}
